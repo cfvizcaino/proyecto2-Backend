@@ -1,246 +1,89 @@
+# Biblioteca Digital · API REST
 
+API para administrar usuarios, libros y reservas de una biblioteca, con autenticación JWT, control de acceso y pruebas de integración.
 
-# **Biblioteca Digital – Backend**
+[![ci](https://github.com/cfvizcaino/proyecto2-Backend/actions/workflows/ci.yml/badge.svg)](https://github.com/cfvizcaino/proyecto2-Backend/actions/workflows/ci.yml)
+![Node.js](https://img.shields.io/badge/Node.js-5FA04E?logo=nodedotjs&logoColor=white)
+![Express](https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-47A248?logo=mongodb&logoColor=white)
 
-Backend desarrollado en **Node.js + Express + MongoDB** para gestionar:
+## Qué hace
 
-* Usuarios
-* Libros
-* Reservas
-* Historial de préstamos
-* Autenticación JWT
-* Sistema de permisos dinámicos
-* Soft Delete
-* Filtros y paginación
+- **Cuentas:** registro, inicio de sesión con JWT y contraseñas cifradas con bcrypt.
+- **Permisos:** el rol se asigna por fuera del registro, y solo un administrador puede cambiarlo.
+- **Catálogo:** búsqueda por título, autor, género, editorial, año y disponibilidad, con paginación.
+- **Reservas sin choques:** si dos personas piden el mismo libro a la vez, solo una lo obtiene.
+- **Borrado lógico:** usuarios y libros se inhabilitan sin perder su historial.
 
----
+## Ejecutar
 
-## **Tecnologías**
+Necesitas Node.js 20.19 o superior y MongoDB.
 
-* Node.js
-* Express.js
-* MongoDB / Azure Cosmos DB (API Mongo)
-* JSON Web Tokens (JWT)
-* bcryptjs
-* Mongoose
-
----
-
-# **Estructura del proyecto**
-
-```
-src/
- ├── config/
- │    └── db.js
- ├── controllers/
- │    ├── usuarioController.js
- │    ├── libroController.js
- │    └── reservaController.js
- ├── middleware/
- │    └── auth.js
- ├── models/
- │    ├── usuarioModel.js
- │    ├── libroModel.js
- │    └── reservaModel.js
- └── routes/
-      ├── usuarioRoutes.js
-      ├── libroRoutes.js
-      └── reservaRoutes.js
-
-app.js
-server.js
-.gitignore
-.env
+```bash
+git clone https://github.com/cfvizcaino/proyecto2-Backend.git
+cd proyecto2-Backend/biblioteca-backend
+npm ci
+cp .env.example .env   # cambia JWT_SECRET por un valor propio
+npm run dev
 ```
 
----
+El API queda en <http://localhost:3030>.
 
-# **Autenticación**
+### Crear el primer administrador
 
-La app usa **JWT**.
-Para iniciar sesión el usuario recibe:
+Registra una cuenta y cámbiale el rol desde `mongosh`:
 
-```json
-{
-  "token": "xxxx.yyyy.zzzz",
-  "usuario": { ... }
-}
+```js
+use biblioteca
+db.usuarios.updateOne({ email: "tu@correo.com" }, { $set: { rol: "admin" } })
 ```
 
-Para acceder a cualquier endpoint protegido:
+## Pruebas
 
-```
-Authorization: Bearer TU_TOKEN
-```
-
----
-
-##  **ENDPOINTS DE USUARIO**
-
-### Crear usuario (NO requiere autenticación)
-
-```
-POST /api/usuarios
+```bash
+npm test
 ```
 
----
+Usan una base aparte, `biblioteca_test`, que **se vacía en cada prueba**. Para apuntar a otra, define `MONGO_TEST_URI`.
 
-### Login
+Cubren registro, inicio de sesión, permisos, borrado lógico, historiales y reservas simultáneas.
 
-```
-POST /api/usuarios/login
-```
+## Endpoints
 
----
+Los protegidos necesitan el encabezado `Authorization: Bearer <token>`.
 
-### Obtener perfil (requiere token)
+| Método | Ruta | Acceso | Descripción |
+|---|---|---|---|
+| POST | `/api/usuarios` | Público | Registrarse |
+| POST | `/api/usuarios/login` | Público | Obtener el token |
+| GET | `/api/usuarios/perfil` | Usuario | Ver el perfil propio |
+| PUT | `/api/usuarios/:id` | Dueño o admin | Actualizar la cuenta |
+| DELETE | `/api/usuarios/:id` | Dueño o admin | Inhabilitar la cuenta |
+| GET | `/api/usuarios/:id/historial` | Dueño, admin o permiso `modificar_usuarios` | Reservas del usuario |
+| GET | `/api/libros` | Público | Buscar libros |
+| GET | `/api/libros/:id` | Público | Ver un libro |
+| POST | `/api/libros` | Admin | Crear un libro |
+| PUT | `/api/libros/:id` | Admin | Actualizar un libro |
+| DELETE | `/api/libros/:id` | Admin | Inhabilitar un libro |
+| GET | `/api/libros/:id/historial` | Usuario | Reservas del libro |
+| POST | `/api/reservas` | Usuario | Reservar por 3 días |
+| PUT | `/api/reservas/devolver/:id` | Dueño o admin | Devolver el libro |
+| GET | `/api/reservas/mis-reservas` | Usuario | Ver las reservas propias |
+| GET | `/api/reservas` | Admin | Ver todas las reservas |
 
-```
-GET /api/usuarios/perfil
-```
+Ejemplo de búsqueda: `GET /api/libros?autor=Gabriel%20García%20Márquez&disponible=true&page=1&limit=10`
 
----
+## Estructura
 
-### Actualizar usuario
-
-```
-PUT /api/usuarios/:id
-```
-
-Solo él mismo o un usuario con
-`permisos.modificar_usuarios === true`
-
----
-
-### Historial de reservas del usuario
-
-```
-GET /api/usuarios/:id/historial
-```
-
-* El usuario solo puede ver su propio historial
-* Un usuario con `modificar_usuarios` puede ver cualquier historial
-
----
-
-## **ENDPOINTS DE LIBROS**
-
-### Crear libro (requiere permisos)
-
-```
-POST /api/libros
+```text
+biblioteca-backend/
+├── server.js          # Conexión y arranque
+├── src/
+│   ├── routes/        # Rutas
+│   ├── controllers/   # Lógica de cada recurso
+│   ├── middleware/    # Autenticación
+│   └── models/        # Esquemas de Mongoose
+└── tests/             # Pruebas de integración
 ```
 
-Requiere:
-
-```
-permisos.crear_libros === true
-```
-
----
-
-### Obtener libro por ID (público)
-
-```
-GET /api/libros/:id
-```
-
-Excluye libros inhabilitados.
-
----
-
-### Obtener libros con filtros (público)
-
-```
-GET /api/libros
-```
-
-### Actualizar libro (requiere permisos)
-
-```
-PUT /api/libros/:id
-```
-
-### Historial de reservas de un libro (requiere login)
-
-```
-GET /api/libros/:id/historial
-```
-
----
-
-###  Soft delete libro
-
-```
-DELETE /api/libros/:id
-```
-
----
-
-## **ENDPOINTS DE RESERVAS**
-
-### Crear reserva
-
-```
-POST /api/reservas
-```
-
-Cualquier usuario autenticado puede reservar un libro.
-
----
-
-### Devolver libro
-
-```
-PUT /api/reservas/devolver/:id
-```
-
-* Cierra la reserva
-* Marca libro como disponible
-
----
-
-### Historial de reservas del usuario
-
-```
-GET /api/usuarios/:id/historial
-```
-
-### ✔ Historial de reservas del libro
-
-```
-GET /api/libros/:id/historial
-```
-
-### ✔ Obtener mis reservas
-
-```
-GET /api/reservas/mis-reservas
-```
-
----
-
-### Obtener TODAS las reservas (requiere permisos de admin)
-
-```
-GET /api/reservas
-```
-
----
-
-# **Soft Delete**
-
-### Usuarios
-
-```
-DELETE /api/usuarios/:id
-```
-
-### Libros
-
-```
-DELETE /api/libros/:id
-```
-
-PD: profe gg materia easy.
-
+Proyecto académico de Cristian Vizcaíno, Universidad del Norte (2025).
