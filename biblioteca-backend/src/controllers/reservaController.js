@@ -7,14 +7,18 @@ export const crearReserva = async (req, res) => {
     const usuario = req.usuario;
     const { libroId } = req.body;
 
-    const libro = await Libro.findById(libroId);
+    // Aparta el libro en una sola operación: dos solicitudes simultáneas
+    // no pueden reservar el mismo ejemplar
+    const libro = await Libro.findOneAndUpdate(
+      { _id: String(libroId), inhabilitado: false, disponible: true },
+      { disponible: false }
+    );
 
-    if (!libro || libro.inhabilitado) {
-      return res.status(404).json({ message: "Libro no encontrado" });
-    }
-
-    if (!libro.disponible) {
-      return res.status(400).json({ message: "El libro no está disponible" });
+    if (!libro) {
+      const existe = await Libro.exists({ _id: String(libroId), inhabilitado: false });
+      return existe
+        ? res.status(400).json({ message: "El libro no está disponible" })
+        : res.status(404).json({ message: "Libro no encontrado" });
     }
 
     const fechaLimite = new Date();
@@ -26,10 +30,12 @@ export const crearReserva = async (req, res) => {
       fechaLimite,
     });
 
-    await nuevaReserva.save();
-
-    libro.disponible = false;
-    await libro.save();
+    try {
+      await nuevaReserva.save();
+    } catch (error) {
+      await Libro.updateOne({ _id: libro._id }, { disponible: true });
+      throw error;
+    }
 
     res.status(201).json({
       message: "Reserva realizada correctamente",
@@ -37,7 +43,7 @@ export const crearReserva = async (req, res) => {
     });
   } catch (error) {
     console.error(error);
-    res.status(500).json({ message: "Error al crear la reserva", error });
+    res.status(500).json({ message: "Error al crear la reserva" });
   }
 };
 
@@ -68,6 +74,7 @@ export const devolverLibro = async (req, res) => {
       });
     }
     reserva.activa = false;
+    reserva.fechaEntrega = new Date();
     await reserva.save();
 
     const libro = await Libro.findById(reserva.libro._id);
@@ -82,7 +89,6 @@ export const devolverLibro = async (req, res) => {
     console.error(error);
     res.status(500).json({
       message: "Error al devolver el libro",
-      error,
     });
   }
 };
@@ -113,7 +119,6 @@ export const obtenerMisReservas = async (req, res) => {
     console.error("Error en obtenerMisReservas:", error);
     return res.status(500).json({
       message: "Error al obtener las reservas del usuario",
-      error: error.message,
     });
   }
 };
@@ -151,7 +156,6 @@ export const obtenerTodasLasReservas = async (req, res) => {
     console.error("Error en obtenerTodasLasReservas:", error);
     return res.status(500).json({
       message: "Error al obtener todas las reservas",
-      error: error.message,
     });
   }
 };

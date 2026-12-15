@@ -14,9 +14,12 @@ export const protegerRuta = async (req, res, next) => {
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
       req.usuario = await Usuario.findById(decoded.id).select("-password");
 
-      next();
+      if (!req.usuario || req.usuario.inhabilitado) {
+        return res.status(401).json({ message: "Token inválido o expirado" });
+      }
+
+      return next();
     } catch (error) {
-      console.error(error);
       return res.status(401).json({ message: "Token inválido o expirado" });
     }
   }

@@ -1,4 +1,5 @@
 import Usuario from "../models/usuarioModel.js";
+import Reserva from "../models/reservaModel.js";
 import jwt from "jsonwebtoken";
 
 // Generar token JWT
@@ -15,17 +16,28 @@ const generarToken = (usuarioId) => {
 // Crear un usuario (registro)
 export const crearUsuario = async (req, res) => {
   try {
-    const nuevoUsuario = new Usuario(req.body);
-    await nuevoUsuario.save();
+    // Solo se aceptan estos campos: el rol y los permisos no los define quien se registra
+    const { nombre, email, password } = req.body;
+    const nuevoUsuario = await Usuario.create({ nombre, email, password });
     res.status(201).json({
       message: "Usuario creado correctamente",
-      nuevoUsuario,
+      usuario: {
+        id: nuevoUsuario._id,
+        nombre: nuevoUsuario.nombre,
+        email: nuevoUsuario.email,
+        rol: nuevoUsuario.rol,
+      },
     });
   } catch (error) {
+    if (error.name === "ValidationError") {
+      return res.status(400).json({ message: "Datos de usuario inválidos" });
+    }
+    if (error.code === 11000) {
+      return res.status(409).json({ message: "El correo ya está registrado" });
+    }
     console.error(error);
     res.status(500).json({
       message: "Error al crear usuario",
-      error,
     });
   }
 };
@@ -35,18 +47,14 @@ export const loginUsuario = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    const usuario = await Usuario.findOne({ email });
-    if (!usuario) {
-      return res.status(404).json({
-        message: "Usuario no encontrado",
-      });
+    if (typeof email !== "string" || typeof password !== "string") {
+      return res.status(400).json({ message: "Correo y contraseña son obligatorios" });
     }
 
-    const passwordValido = await usuario.compararPassword(password);
-    if (!passwordValido) {
-      return res.status(401).json({
-        message: "Contraseña incorrecta",
-      });
+    // Mismo mensaje en todos los casos para no revelar qué correos existen
+    const usuario = await Usuario.findOne({ email, inhabilitado: false });
+    if (!usuario || !(await usuario.compararPassword(password))) {
+      return res.status(401).json({ message: "Credenciales inválidas" });
     }
 
     const token = generarToken(usuario._id);
@@ -65,7 +73,6 @@ export const loginUsuario = async (req, res) => {
     console.error(error);
     res.status(500).json({
       message: "Error en el login",
-      error,
     });
   }
 };
@@ -79,7 +86,6 @@ export const obtenerUsuario = async (req, res) => {
     console.error(error);
     res.status(500).json({
       message: "Error al obtener el usuario",
-      error,
     });
   }
 };
@@ -102,7 +108,9 @@ export const actualizarUsuario = async (req, res) => {
       });
     }
 
-    const camposActualizables = ["nombre", "email", "password", "rol"];
+    const camposActualizables = ["nombre", "email", "password"];
+    // Solo un administrador puede cambiar roles
+    if (usuarioAuth.rol === "admin") camposActualizables.push("rol");
 
     camposActualizables.forEach((campo) => {
       if (req.body[campo] !== undefined) {
@@ -125,7 +133,6 @@ export const actualizarUsuario = async (req, res) => {
     console.error(error);
     res.status(500).json({
       message: "Error al actualizar usuario",
-      error,
     });
   }
 };
@@ -157,7 +164,6 @@ export const eliminarUsuario = async (req, res) => {
     console.error(error);
     res.status(500).json({
       message: "Error al eliminar usuario",
-      error,
     });
   }
 };
@@ -169,6 +175,7 @@ export const historialUsuario = async (req, res) => {
     const { id } = req.params;           
 
     if (usuarioAuth._id.toString() !== id.toString() && 
+        usuarioAuth.rol !== "admin" &&
         !usuarioAuth.permisos.modificar_usuarios) {
       return res.status(403).json({
         message: "No tienes permiso para ver este historial"
@@ -177,7 +184,7 @@ export const historialUsuario = async (req, res) => {
 
     const reservas = await Reserva.find({ usuario: id })
       .populate("libro", "titulo autor")
-      .select("fechaReserva fechaEntrega activa")
+      .select("fechaReserva fechaLimite fechaEntrega activa")
       .sort({ fechaReserva: -1 });
 
     return res.json({
@@ -189,7 +196,6 @@ export const historialUsuario = async (req, res) => {
     console.error("Error en historialUsuario:", error);
     res.status(500).json({
       message: "Error al obtener historial del usuario",
-      error: error.message
     });
   }
 };

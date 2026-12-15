@@ -1,5 +1,8 @@
 import Libro from "../models/librosModel.js";
-import Usuario from "../models/usuarioModel.js";
+import Reserva from "../models/reservaModel.js";
+
+// Evita que el texto buscado se interprete como expresión regular
+const escaparRegex = (texto) => texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export const crearLibro = async (req, res) => {
   try {
@@ -22,7 +25,6 @@ export const crearLibro = async (req, res) => {
       genero,
       year,
       disponible,
-      creadoPor: usuario._id,
     });
 
     await nuevoLibro.save();
@@ -35,7 +37,6 @@ export const crearLibro = async (req, res) => {
     console.error(error);
     res.status(500).json({
       message: "Error al crear el libro",
-      error,
     });
   }
 };
@@ -45,13 +46,13 @@ export const obtenerLibroPorId = async (req, res) => {
   try {
     const { id } = req.params;
     const libro = await Libro.findById(id);
-    if (!libro) {
+    if (!libro || libro.inhabilitado) {
       return res.status(404).json({ msg: "Libro no encontrado" });
     }
     res.json(libro);
   } catch (error) {
     console.error(error);
-    res.status(500).json({ msg: "Error al obtener el libro", error });
+    res.status(500).json({ msg: "Error al obtener el libro" });
   }
 };
 
@@ -72,11 +73,11 @@ export const obtenerLibros = async (req, res) => {
     // Construir filtros dinámicos
     const filtros = { inhabilitado: false }; // excluye inhabilitados por defecto
 
-    if (genero) filtros.genero = genero;
-    if (autor) filtros.autor = autor;
-    if (editorial) filtros.editorial = editorial;
+    if (genero) filtros.genero = String(genero);
+    if (autor) filtros.autor = String(autor);
+    if (editorial) filtros.editorial = String(editorial);
     if (year) filtros.year = Number(year);
-    if (titulo) filtros.titulo = { $regex: titulo, $options: "i" };
+    if (titulo) filtros.titulo = { $regex: escaparRegex(String(titulo)), $options: "i" };
     if (disponible !== undefined) filtros.disponible = disponible === "true";
 
     // Paginación
@@ -141,7 +142,7 @@ export const actualizarLibro = async (req, res) => {
     });
   } catch (error) {
     console.error(error);
-    res.status(500).json({ message: "Error al actualizar el libro", error });
+    res.status(500).json({ message: "Error al actualizar el libro" });
   }
 };
 
@@ -172,7 +173,6 @@ export const eliminarLibro = async (req, res) => {
     console.error(error);
     res.status(500).json({
       message: "Error al eliminar libro",
-      error,
     });
   }
 };
@@ -184,7 +184,7 @@ export const historialLibro = async (req, res) => {
     // Buscar todas las reservas del libro
     const reservas = await Reserva.find({ libro: id })
       .populate("usuario", "nombre email")
-      .select("fechaReserva fechaEntrega activa")
+      .select("fechaReserva fechaLimite fechaEntrega activa")
       .sort({ fechaReserva: -1 });
 
     return res.json({
@@ -195,7 +195,6 @@ export const historialLibro = async (req, res) => {
     console.error("Error en historialLibro:", error);
     res.status(500).json({
       message: "Error al obtener historial del libro",
-      error: error.message,
     });
   }
 };
